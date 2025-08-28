@@ -1,0 +1,268 @@
+openapi: 3.0.3
+info:
+  title: Contacts API
+  version: "1.0.0"
+  description: |
+    CRUD de contatos com validações (email, telefones únicos), listagem com filtros,
+    exclusão lógica (soft delete) e integração com clima (HG Brasil Weather) ao exibir um contato.
+    Erros são retornados em formato consistente.
+servers:
+  - url: http://localhost:3000
+    description: Local dev
+tags:
+  - name: Contacts
+    description: Operações de contatos
+paths:
+  /contacts:
+    get:
+      tags: [Contacts]
+      summary: Listar contatos
+      description: Retorna contatos **não deletados** (soft delete) com filtros.
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: perPage
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - in: query
+          name: q
+          schema: { type: string }
+          description: Busca livre (nome, endereço, cidade, email ou telefone)
+        - in: query
+          name: name
+          schema: { type: string }
+        - in: query
+          name: address
+          schema: { type: string }
+        - in: query
+          name: email
+          schema: { type: string }
+        - in: query
+          name: phone
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListContactsResponse'
+    post:
+      tags: [Contacts]
+      summary: Criar contato
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactCreate'
+            examples:
+              default:
+                value:
+                  name: "Ana Clara"
+                  address: "Rua X, 123"
+                  city: "Vitória"
+                  email: "ana@example.com"
+                  phones:
+                    - number: "(27) 99999-0001"
+                      primary: true
+                    - number: "(27) 3333-2222"
+                      label: "casa"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contact'
+        "409":
+          description: Email já cadastrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "422":
+          description: Dados inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "400":
+          description: Regra de domínio violada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "500":
+          description: Erro interno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /contacts/{id}:
+    get:
+      tags: [Contacts]
+      summary: Obter contato por ID (com clima)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Contact'
+                  - type: object
+                    properties:
+                      climate:
+                        oneOf:
+                          - $ref: '#/components/schemas/ClimateOk'
+                          - $ref: '#/components/schemas/ClimateError'
+        "404":
+          description: Não encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    put:
+      tags: [Contacts]
+      summary: Atualizar contato
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactUpdate'
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contact' }
+        "404":
+          description: Não encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "409":
+          description: Email já cadastrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        "422":
+          description: Dados inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    delete:
+      tags: [Contacts]
+      summary: Excluir contato (soft delete)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Não encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+components:
+  schemas:
+    Phone:
+      type: object
+      properties:
+        number: { type: string, minLength: 8, maxLength: 40 }
+        label: { type: string, nullable: true, maxLength: 40 }
+        primary: { type: boolean }
+      required: [number]
+    ContactBase:
+      type: object
+      properties:
+        name: { type: string }
+        address: { type: string }
+        city: { type: string }
+        email: { type: string, format: email }
+        phones:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Phone' }
+      required: [name, address, city, email, phones]
+    Contact:
+      allOf:
+        - $ref: '#/components/schemas/ContactBase'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    ContactCreate:
+      $ref: '#/components/schemas/ContactBase'
+    ContactUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        address: { type: string }
+        city: { type: string }
+        email: { type: string, format: email }
+        phones:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Phone' }
+    ListContactsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Contact' }
+        total: { type: integer }
+        page: { type: integer }
+        perPage: { type: integer }
+    ClimateOk:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: ["ok"]
+        temp_c:
+          type: number
+          description: Temperatura em Celsius
+        condition:
+          type: string
+          description: Código/condição retornada pela HG Brasil (ex. clear_day, rain, etc)
+        description:
+          type: string
+          description: Descrição humanizada (ex. "Tempo limpo")
+        suggestion:
+          type: string
+          description: Sugestão conforme regra de temperatura/condição
+      required: [status, temp_c, condition, description, suggestion]
+    ClimateError:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: ["error"]
+        message:
+          type: string
+      required: [status, message]
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+          required: [code, message]
+security: []
